@@ -8,6 +8,10 @@
   from a private certificate authority, with verification left on. The CLI
   and any collector it installs both use it. `DBGORILLA_CA_CERT` sets it for
   one shell, and `install.sh` saves it when given the same variable.
+- `dbg collector install` and `dbg collector upgrade` on Docker use the
+  collector image the deployment serves, when it serves one, so a host with no
+  route to the public registry can run a collector.
+
 ## v0.9.2
 
 ### Changed

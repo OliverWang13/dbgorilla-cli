@@ -152,6 +152,10 @@ JSONC files (with `//` comments) are refused rather than overwritten.
 | `dbg version` | Print version info. |
 | `dbg completion <shell>` | Print a tab-completion script. See [Shell completion](#shell-completion). |
 
+## Collector on a host without internet access
+
+A collector that runs in Docker (the default `--target`) takes its image from the deployment you are signed in to, when the deployment serves one, and otherwise from the public registry. A self-hosted deployment that serves the image needs nothing from the internet: `dbg collector install` downloads it from the deployment, loads it into Docker, and runs it by image ID. `dbg collector upgrade` does the same. `--image` still picks an image yourself.
+
 ## Collector on AWS
 
 `dbg collector install --target aws` deploys the collector as a single Fargate task that monitors your RDS/Aurora databases. It runs entirely with **your own** AWS credentials — the CLI reuses whatever `aws sso login` / `AWS_PROFILE` already resolves, and nothing sensitive passes through DBGorilla.

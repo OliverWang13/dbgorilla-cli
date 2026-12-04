@@ -91,6 +91,9 @@ var (
 	// latestCollectorRelease asks the public registry for the newest collector
 	// release, so tests can answer without reaching it.
 	latestCollectorRelease = collector.LatestRelease
+	// serveImage loads the collector image the deployment serves, so tests
+	// can answer without a deployment or a Docker engine.
+	serveImage = loadServedImage
 )
 
 func init() {
@@ -253,7 +256,7 @@ func runInstallLocal(cmd *cobra.Command) error {
 		return err
 	}
 	// The image too, so a failed lookup leaves no identity behind.
-	image, imageSource, err := resolveImage(cmd)
+	image, imageSource, err := resolveDockerImage(cmd, client)
 	if err != nil {
 		return err
 	}
@@ -1867,7 +1870,12 @@ func runCollectorUpgrade(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	image, imageSource, err := resolveImage(cmd)
+	var image, imageSource string
+	if st.IsAWS() || st.IsGCP() {
+		image, imageSource, err = resolveImage(cmd)
+	} else {
+		image, imageSource, err = resolveDockerImage(cmd, newAPIClient(cmd))
+	}
 	if err != nil {
 		return err
 	}
@@ -2248,9 +2256,8 @@ func printPreflight(rep preflight.Report) {
 	}
 }
 
-// requestedCACert is --ca-cert, or else the CA the CLI itself trusts for this
-// deployment: a collector reports to the same hosts the CLI talks to, so a
-// machine set up to trust the deployment's authority needs no second flag.
+// requestedCACert is --ca-cert, or else the CA the CLI trusts for this
+// deployment, since the collector talks to the same hosts.
 func requestedCACert(cmd *cobra.Command) string {
 	if p, _ := cmd.Flags().GetString("ca-cert"); p != "" {
 		return p
@@ -2299,6 +2306,42 @@ func resolveImage(cmd *cobra.Command) (image, source string, err error) {
 			err, collector.ImageRepo, collector.ImageRepo)
 	}
 	return image, "collector " + version + ", latest release", nil
+}
+
+// resolveDockerImage is resolveImage for a local Docker collector, but it
+// tries the image the deployment serves before the registry. A served image
+// that fails to load is an error, not a fallback: that host likely can't
+// reach the registry anyway.
+func resolveDockerImage(cmd *cobra.Command, client *api.Client) (image, source string, err error) {
+	if cmd.Flags().Changed("image") {
+		return resolveImage(cmd)
+	}
+	id, tag, err := serveImage(cmd.Context(), client)
+	switch {
+	case errors.Is(err, api.ErrNotServed):
+		return resolveImage(cmd)
+	case err != nil:
+		return "", "", fmt.Errorf("loading the collector image this deployment serves: %w\n"+
+			"  To use a registry instead, pass --image %s:<version>", err, collector.ImageRepo)
+	}
+	if tag == "" {
+		tag = "untagged image"
+	}
+	return id, tag + ", served by this deployment", nil
+}
+
+// loadServedImage downloads the deployment's collector image into Docker.
+func loadServedImage(ctx context.Context, client *api.Client) (id, tag string, err error) {
+	if ctx == nil { // a command run without Execute, as in tests
+		ctx = context.Background()
+	}
+	body, err := client.OpenDownload(ctx, collector.ServedImagePath())
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = body.Close() }()
+	fmt.Println(style.Info("Loading the collector image this deployment serves..."))
+	return collector.LoadImage(body)
 }
 
 // endpointsFromFlags reads the optional endpoint overrides. Empty values fall
