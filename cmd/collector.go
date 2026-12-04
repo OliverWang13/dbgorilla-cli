@@ -109,7 +109,7 @@ func init() {
 	_ = installCmd.Flags().MarkDeprecated("keycloak-url", "use --auth-url instead")
 	installCmd.Flags().String("otlp-url", "", "Override the OTLP gateway base URL")
 	installCmd.Flags().String("opamp-url", "", "Override the OpAMP websocket base URL")
-	installCmd.Flags().String("ca-cert", "", "Path to a PEM CA bundle to trust (for private/internal-CA deployments)")
+	installCmd.Flags().String("ca-cert", "", "Path to a PEM CA bundle to trust (for private/internal-CA deployments; defaults to the CLI's ca-cert)")
 	installCmd.Flags().Bool("force", false, "Provision even if the database preflight reports failures")
 
 	// --target selects where the collector runs; the cloud targets use the
@@ -1484,7 +1484,7 @@ func dryRunInstall(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	caCert, _ := cmd.Flags().GetString("ca-cert")
+	caCert := requestedCACert(cmd)
 	if caCert != "" {
 		if abs, err := filepath.Abs(caCert); err == nil {
 			caCert = abs
@@ -2248,9 +2248,22 @@ func printPreflight(rep preflight.Report) {
 	}
 }
 
-// resolveCACert validates --ca-cert and returns an absolute path (or "").
+// requestedCACert is --ca-cert, or else the CA the CLI itself trusts for this
+// deployment: a collector reports to the same hosts the CLI talks to, so a
+// machine set up to trust the deployment's authority needs no second flag.
+func requestedCACert(cmd *cobra.Command) string {
+	if p, _ := cmd.Flags().GetString("ca-cert"); p != "" {
+		return p
+	}
+	flagURL, _ := cmd.Flags().GetString("api-url")
+	apiURL, _ := config.ResolveAPIURL(flagURL)
+	return config.ResolveCACert(apiURL)
+}
+
+// resolveCACert validates the CA from requestedCACert and returns an absolute
+// path (or "").
 func resolveCACert(cmd *cobra.Command) (string, error) {
-	p, _ := cmd.Flags().GetString("ca-cert")
+	p := requestedCACert(cmd)
 	if p == "" {
 		return "", nil
 	}

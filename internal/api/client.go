@@ -67,7 +67,7 @@ func sharedTransport(insecure bool) *http.Transport {
 		return transportInsecure
 	}
 	transportOnce.Do(func() {
-		transportSecure = &http.Transport{}
+		transportSecure = &http.Transport{TLSClientConfig: httpx.TLSConfig()}
 	})
 	return transportSecure
 }

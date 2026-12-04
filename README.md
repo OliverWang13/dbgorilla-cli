@@ -146,7 +146,7 @@ JSONC files (with `//` comments) are refused rather than overwritten.
 | `dbg whoami` | Show the signed-in user and organization. |
 | `dbg setup-ide` | Mint an MCP API key and register DBGorilla in every detected MCP client. See [Supported MCP clients](#supported-mcp-clients). |
 | `dbg doctor` | Verify auth, API reachability, MCP key, and per-client config. |
-| `dbg config set <key> <value>` | Set `api-url` or `insecure` in user config. |
+| `dbg config set <key> <value>` | Set `api-url`, `insecure` or `ca-cert` in user config. |
 | `dbg config get <key>` | Show the resolved value and where it came from. |
 | `dbg config unset <key>` | Clear a key from the user config. |
 | `dbg version` | Print version info. |
@@ -286,6 +286,22 @@ dbg config set api-url https://<your-deployment>
 ```
 
 `dbg config get <key>` shows which layer won the lookup — `source: default` means the built-in above is in use. `dbg doctor` reports the same thing.
+
+### A private certificate authority
+
+A deployment whose certificate comes from an authority your machine does not trust needs that authority's PEM file. Give it to the CLI once, and verification stays on:
+
+```sh
+dbg config set ca-cert /path/to/ca.pem
+```
+
+`DBGORILLA_CA_CERT` sets it for one shell instead. Like `insecure`, a saved `ca-cert` applies only to the deployment saved with it. The CLI trusts it alongside the system's authorities, and a collector it installs trusts it too, so `--ca-cert` on `dbg collector install` is needed only to give the collector a different file.
+
+A self-hosted `install.sh` takes the same file and saves it for you:
+
+```sh
+curl -fsSL --cacert ca.pem https://<your-deployment>/install.sh | DBGORILLA_CA_CERT=ca.pem bash
+```
 
 ### Persisted on successful login
 

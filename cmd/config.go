@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 
 	"github.com/dbgorilla/dbgorilla-cli/internal/config"
+	"github.com/dbgorilla/dbgorilla-cli/internal/httpx"
 	"github.com/dbgorilla/dbgorilla-cli/internal/style"
 	"github.com/spf13/cobra"
 )
@@ -26,6 +28,10 @@ Supported keys:
   api-url    The DBGorilla deployment URL.
   insecure   Whether to skip TLS verification. Persisted automatically
              when --insecure is passed to ` + "`dbgorilla login`" + `.
+  ca-cert    A PEM file of extra certificate authorities to trust, for a
+             deployment whose certificate comes from a private authority.
+             Also read from DBGORILLA_CA_CERT. The collector container
+             trusts it too.
 
 The CLI also reads from a system-wide config at
 /etc/dbgorilla/cli.toml (or the OS equivalent), which IT teams can
@@ -51,8 +57,18 @@ var configSetCmd = &cobra.Command{
 				return fmt.Errorf("invalid boolean for insecure %q (expected: true/false)", val)
 			}
 			cfg.API.Insecure = b
+		case "ca-cert", "ca_cert":
+			abs, err := filepath.Abs(val)
+			if err != nil {
+				return err
+			}
+			if _, err := httpx.LoadCACert(abs); err != nil {
+				return err
+			}
+			cfg.API.CACert = abs
+			val = abs
 		default:
-			return fmt.Errorf("unknown config key %q (supported: api-url, insecure)", key)
+			return fmt.Errorf("unknown config key %q (supported: api-url, insecure, ca-cert)", key)
 		}
 		if err := cfg.SaveUser(); err != nil {
 			return fmt.Errorf("cannot save config: %w", err)
@@ -87,8 +103,13 @@ var configGetCmd = &cobra.Command{
 		case "insecure":
 			fmt.Printf("insecure: %t\n", resolveInsecure(cmd))
 			return nil
+		case "ca-cert", "ca_cert":
+			flagURL, _ := cmd.Flags().GetString("api-url")
+			apiURL, _ := config.ResolveAPIURL(flagURL)
+			fmt.Printf("ca-cert: %s\n", config.ResolveCACert(apiURL))
+			return nil
 		default:
-			return fmt.Errorf("unknown config key %q (supported: api-url, insecure)", key)
+			return fmt.Errorf("unknown config key %q (supported: api-url, insecure, ca-cert)", key)
 		}
 	},
 }
@@ -107,8 +128,10 @@ var configUnsetCmd = &cobra.Command{
 			cfg.API.URL = ""
 		case "insecure":
 			cfg.API.Insecure = false
+		case "ca-cert", "ca_cert":
+			cfg.API.CACert = ""
 		default:
-			return fmt.Errorf("unknown config key %q (supported: api-url, insecure)", key)
+			return fmt.Errorf("unknown config key %q (supported: api-url, insecure, ca-cert)", key)
 		}
 		if err := cfg.SaveUser(); err != nil {
 			return fmt.Errorf("cannot save config: %w", err)
