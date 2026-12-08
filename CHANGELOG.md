@@ -11,6 +11,9 @@
 - `dbg collector install` and `dbg collector upgrade` on Docker use the
   collector image the deployment serves, when it serves one, so a host with no
   route to the public registry can run a collector.
+- On Linux, a collector installed for a self-hosted deployment with no
+  `ca-cert` set trusts the host's system CA bundle, so a certificate authority
+  already installed on the host works without either.
 
 ## v0.9.2
 

@@ -2256,15 +2256,47 @@ func printPreflight(rep preflight.Report) {
 	}
 }
 
+// hostCABundles are where Linux distros keep the system CA bundle.
+var hostCABundles = []string{
+	"/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Alpine
+	"/etc/pki/tls/certs/ca-bundle.crt",   // RHEL, Fedora
+}
+
 // requestedCACert is --ca-cert, or else the CA the CLI trusts for this
-// deployment, since the collector talks to the same hosts.
+// deployment, since the collector talks to the same hosts. A self-hosted
+// deployment with neither gets the host's CA bundle, which is usually where
+// an internal CA has already been installed.
 func requestedCACert(cmd *cobra.Command) string {
 	if p, _ := cmd.Flags().GetString("ca-cert"); p != "" {
 		return p
 	}
 	flagURL, _ := cmd.Flags().GetString("api-url")
 	apiURL, _ := config.ResolveAPIURL(flagURL)
-	return config.ResolveCACert(apiURL)
+	if p := config.ResolveCACert(apiURL); p != "" {
+		return p
+	}
+	if isDefaultDeployment(apiURL) {
+		return ""
+	}
+	return hostCABundle()
+}
+
+// hostCABundle resolves symlinks so the bind mount gets the file itself.
+func hostCABundle() string {
+	for _, p := range hostCABundles {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+	}
+	return ""
+}
+
+// isDefaultDeployment compares parsed hosts, not strings: a substring test
+// calls "https://evil.example/?ref=dbgorilla.com" production.
+func isDefaultDeployment(apiURL string) bool {
+	prod, perr := url.Parse(config.DefaultAPIURL)
+	got, gerr := url.Parse(apiURL)
+	return perr == nil && gerr == nil && got.Hostname() == prod.Hostname()
 }
 
 // resolveCACert validates the CA from requestedCACert and returns an absolute
@@ -2412,13 +2444,7 @@ func warnIfFallingBackToProd(e collector.Endpoints, cmd *cobra.Command) {
 	if apiURL == "" {
 		return // unset, and therefore the production deployment by default
 	}
-	// Compare the parsed HOST against production's, not the string against a substring: a
-	// substring test calls "https://evil.example/?ref=dbgorilla.com" production and silently
-	// withholds the warning, which is the one outcome this must not produce. Anything that does
-	// not parse, or does not match, is treated as not-production and warns.
-	prod, perr := url.Parse(config.DefaultAPIURL)
-	got, gerr := url.Parse(apiURL)
-	if perr == nil && gerr == nil && got.Hostname() == prod.Hostname() {
+	if isDefaultDeployment(apiURL) {
 		return
 	}
 	var missing []string

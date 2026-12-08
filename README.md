@@ -299,7 +299,7 @@ A deployment whose certificate comes from an authority your machine does not tru
 dbg config set ca-cert /path/to/ca.pem
 ```
 
-`DBGORILLA_CA_CERT` sets it for one shell instead. Like `insecure`, a saved `ca-cert` applies only to the deployment saved with it. The CLI trusts it alongside the system's authorities, and a collector it installs trusts it too, so `--ca-cert` on `dbg collector install` is needed only to give the collector a different file.
+`DBGORILLA_CA_CERT` sets it for one shell instead. Like `insecure`, a saved `ca-cert` applies only to the deployment saved with it. The CLI trusts it alongside the system's authorities, and a collector it installs trusts it too, so `--ca-cert` on `dbg collector install` is needed only to give the collector a different file. With neither set, a collector installed on Linux for a self-hosted deployment trusts the host's system CA bundle, so an authority already installed on the host is enough.
 
 A self-hosted `install.sh` takes the same file and saves it for you:
 

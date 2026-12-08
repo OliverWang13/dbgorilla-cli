@@ -139,3 +139,61 @@ func TestStartup_TrustsTheConfiguredCA(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 }
+
+func useHostBundle(t *testing.T) string {
+	t.Helper()
+	ca := writeCAFile(t)
+	orig := hostCABundles
+	hostCABundles = []string{filepath.Join(t.TempDir(), "absent.crt"), ca}
+	t.Cleanup(func() { hostCABundles = orig })
+	real, err := filepath.EvalSymlinks(ca) // macOS temp dirs sit behind /var -> /private/var
+	if err != nil {
+		t.Fatal(err)
+	}
+	return real
+}
+
+func TestRunInstall_SelfHostedFallsBackToTheHostBundle(t *testing.T) {
+	isolate(t)
+	bundle := useHostBundle(t)
+
+	started := installCapturing(t, nil)
+
+	if started.CACertPath != bundle {
+		t.Errorf("container CA = %q, want the host bundle (%s)", started.CACertPath, bundle)
+	}
+}
+
+func TestRunInstall_ConfiguredCABeatsTheHostBundle(t *testing.T) {
+	isolate(t)
+	useHostBundle(t)
+	ca := writeCAFile(t)
+	t.Setenv("DBGORILLA_CA_CERT", ca)
+
+	started := installCapturing(t, nil)
+
+	if started.CACertPath != ca {
+		t.Errorf("container CA = %q, want the configured CA (%s)", started.CACertPath, ca)
+	}
+}
+
+func TestRequestedCACert_TheDefaultDeploymentKeepsBuiltInRoots(t *testing.T) {
+	isolate(t)
+	useHostBundle(t)
+
+	if got := requestedCACert(baseCmd()); got != "" {
+		t.Errorf("CA for %s = %q, want none", config.DefaultAPIURL, got)
+	}
+}
+
+func TestRequestedCACert_NoHostBundleMeansNoMount(t *testing.T) {
+	isolate(t)
+	orig := hostCABundles
+	hostCABundles = []string{filepath.Join(t.TempDir(), "absent.crt")}
+	t.Cleanup(func() { hostCABundles = orig })
+	t.Setenv("DBGORILLA_API_URL", "https://dbg.example.com")
+
+	if got := requestedCACert(baseCmd()); got != "" {
+		t.Errorf("CA = %q, want none", got)
+	}
+}
