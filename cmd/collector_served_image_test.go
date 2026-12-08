@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbgorilla/dbgorilla-cli/internal/api"
 	"github.com/dbgorilla/dbgorilla-cli/internal/collector"
+	"github.com/dbgorilla/dbgorilla-cli/internal/config"
 )
 
 const servedID = "sha256:0d3c1b2a4f5e6d7c8b9a0f1e2d3c4b5a6f7e8d9c0b1a2f3e4d5c6b7a8f9e0d1c"
@@ -78,6 +79,75 @@ func TestResolveDockerImage_AServerErrorFallsBackToTheNewestRelease(t *testing.T
 	}
 	if !strings.Contains(out, "HTTP 502") {
 		t.Errorf("output should say why it used the registry:\n%s", out)
+	}
+}
+
+func TestResolveDockerImage_DeploymentSourceNeverUsesTheRegistry(t *testing.T) {
+	isolate(t)
+	for _, served := range []error{api.ErrNotServed, fmt.Errorf("HTTP 502: %w", api.ErrUnavailable)} {
+		stubServedImage(t, "", "", served)
+		stubLatestRelease(t, "0.12.1", nil)
+		c := imageTestCmd()
+		mustSet(t, c, "image-source", "deployment")
+
+		_, _, err := resolveDockerImage(c, api.NewClient("https://dbg.example.com"))
+		if err == nil || !strings.Contains(err.Error(), "--image-source registry") {
+			t.Errorf("served=%v: err = %v, want a refusal naming the way out", served, err)
+		}
+	}
+}
+
+func TestResolveDockerImage_RegistrySourceSkipsTheDeployment(t *testing.T) {
+	isolate(t)
+	asked := stubServedImage(t, servedID, "", nil)
+	stubLatestRelease(t, "0.12.1", nil)
+	c := imageTestCmd()
+	mustSet(t, c, "image-source", "registry")
+
+	img, _, err := resolveDockerImage(c, api.NewClient("https://dbg.example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *asked || img != collector.ImageRepo+":0.12.1" {
+		t.Errorf("asked deployment = %v, image = %q; want the newest release only", *asked, img)
+	}
+}
+
+func TestResolveDockerImage_SavedSourceAppliesOnlyToItsDeployment(t *testing.T) {
+	isolate(t)
+	cfg, _ := config.LoadUser()
+	cfg.API.URL = "https://dbg.example.com"
+	cfg.API.ImageSource = config.ImageSourceDeployment
+	if err := cfg.SaveUser(); err != nil {
+		t.Fatal(err)
+	}
+	stubServedImage(t, "", "", api.ErrNotServed)
+	stubLatestRelease(t, "0.12.1", nil)
+
+	own := imageTestCmd()
+	mustSet(t, own, "api-url", "https://dbg.example.com")
+	if _, _, err := resolveDockerImage(own, api.NewClient("https://dbg.example.com")); err == nil {
+		t.Error("the saved deployment source must stop a registry fallback for its own deployment")
+	}
+
+	other := imageTestCmd()
+	mustSet(t, other, "api-url", config.DefaultAPIURL)
+	var img string
+	var err error
+	capture(t, func() { img, _, err = resolveDockerImage(other, api.NewClient(config.DefaultAPIURL)) })
+	if err != nil || img != collector.ImageRepo+":0.12.1" {
+		t.Errorf("another deployment: image = %q, err = %v; want the newest release", img, err)
+	}
+}
+
+func TestResolveImage_DeploymentSourceIsRefusedOffDocker(t *testing.T) {
+	isolate(t)
+	stubLatestRelease(t, "0.12.1", nil)
+	c := imageTestCmd()
+	mustSet(t, c, "image-source", "deployment")
+
+	if _, _, err := resolveImage(c); err == nil || !strings.Contains(err.Error(), "Docker") {
+		t.Errorf("err = %v, want a refusal for a registry-only target", err)
 	}
 }
 

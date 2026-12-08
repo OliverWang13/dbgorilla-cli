@@ -105,6 +105,7 @@ func init() {
 	installCmd.Flags().String("db-password", "", "Database password (prompted without echo if omitted; or set "+collector.DBPasswordEnv+"). Re-running a gcp install keeps a password-auth collector on its stored password; pass --db-password \"\" to move it to IAM auth")
 	installCmd.Flags().String("ssl-mode", "verify-full", "libpq ssl_mode: disable, require, verify-ca, verify-full (defaults to disable for --target docker, whose database is local and non-TLS by definition)")
 	installCmd.Flags().String("image", "", "Collector container image (default: the newest collector release, pinned to its exact version)")
+	installCmd.Flags().String("image-source", "", "Where a Docker collector's image comes from: auto, deployment or registry (default: the saved image-source, else auto)")
 	installCmd.Flags().Bool("yes", false, "Skip confirmation prompts")
 	installCmd.Flags().Bool("dry-run", false, "Render config and print the docker command without minting, writing, or starting anything")
 	installCmd.Flags().String("auth-url", "", "Override the auth host base URL (default: collector's deployment default)")
@@ -140,6 +141,7 @@ func init() {
 	logsCmd.Flags().String("tail", "100", "Number of trailing log lines to show")
 
 	collectorUpgradeCmd.Flags().String("image", "", "Collector image to upgrade to (default: the newest collector release)")
+	collectorUpgradeCmd.Flags().String("image-source", "", "Where a Docker collector's image comes from: auto, deployment or registry (default: the saved image-source, else auto)")
 	collectorUpgradeCmd.Flags().Bool("allow-downgrade", false, "Install an older collector version than the one currently running")
 
 	collectorCmd.AddCommand(installCmd, statusCmd, listCmd, logsCmd, startCmd, stopCmd, restartCmd, collectorUpgradeCmd, uninstallCmd, encodeConfigCmd)
@@ -1483,9 +1485,13 @@ func dryRunInstall(cmd *cobra.Command) error {
 	}
 	configPath, _ := collector.ConfigPath()
 	envPath, _ := collector.EnvPath()
-	image, _, err := resolveImage(cmd)
-	if err != nil {
+	image := "<the collector image this deployment serves>"
+	if src, err := imageSourceFor(cmd); err != nil {
 		return err
+	} else if src != config.ImageSourceDeployment || cmd.Flags().Changed("image") {
+		if image, _, err = resolveImage(cmd); err != nil {
+			return err
+		}
 	}
 	caCert := requestedCACert(cmd)
 	if caCert != "" {
@@ -2331,6 +2337,9 @@ func resolveImage(cmd *cobra.Command) (image, source string, err error) {
 		}
 		return v, "--image override", nil
 	}
+	if v, _ := cmd.Flags().GetString("image-source"); v == config.ImageSourceDeployment {
+		return "", "", errors.New("--image-source deployment works only for a collector that runs in Docker; this one pulls its image from a registry")
+	}
 	image, version, err := latestCollectorRelease()
 	if err != nil {
 		return "", "", fmt.Errorf("could not find the newest collector release: %w\n"+
@@ -2340,16 +2349,44 @@ func resolveImage(cmd *cobra.Command) (image, source string, err error) {
 	return image, "collector " + version + ", latest release", nil
 }
 
+// imageSourceFor is --image-source, else the image source saved for this
+// deployment, else auto.
+func imageSourceFor(cmd *cobra.Command) (string, error) {
+	src, _ := cmd.Flags().GetString("image-source")
+	if src == "" {
+		flagURL, _ := cmd.Flags().GetString("api-url")
+		apiURL, _ := config.ResolveAPIURL(flagURL)
+		src = config.ResolveImageSource(apiURL)
+	}
+	if src == "" {
+		return config.ImageSourceAuto, nil
+	}
+	if !slices.Contains(config.ImageSources, src) {
+		return "", fmt.Errorf("invalid image-source %q (expected: %s)", src, strings.Join(config.ImageSources, ", "))
+	}
+	return src, nil
+}
+
 // resolveDockerImage is resolveImage for a local Docker collector, but it
-// tries the image the deployment serves before the registry. A served image
-// that fails to load is an error, not a fallback: that host likely can't
-// reach the registry anyway.
+// tries the image the deployment serves before the registry, as the image
+// source allows. A served image that fails to load is an error, not a
+// fallback: that host likely can't reach the registry anyway.
 func resolveDockerImage(cmd *cobra.Command, client *api.Client) (image, source string, err error) {
 	if cmd.Flags().Changed("image") {
 		return resolveImage(cmd)
 	}
+	src, err := imageSourceFor(cmd)
+	if err != nil {
+		return "", "", err
+	}
+	if src == config.ImageSourceRegistry {
+		return resolveImage(cmd)
+	}
 	id, tag, err := serveImage(cmd.Context(), client)
 	switch {
+	case src == config.ImageSourceDeployment && (errors.Is(err, api.ErrNotServed) || errors.Is(err, api.ErrUnavailable)):
+		return "", "", fmt.Errorf("image-source is deployment, and the collector image this deployment serves isn't available (%w)\n"+
+			"  To use the public registry instead: --image-source registry, or dbg config set image-source auto", err)
 	case errors.Is(err, api.ErrNotServed):
 		return resolveImage(cmd)
 	case errors.Is(err, api.ErrUnavailable):

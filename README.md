@@ -146,7 +146,7 @@ JSONC files (with `//` comments) are refused rather than overwritten.
 | `dbg whoami` | Show the signed-in user and organization. |
 | `dbg setup-ide` | Mint an MCP API key and register DBGorilla in every detected MCP client. See [Supported MCP clients](#supported-mcp-clients). |
 | `dbg doctor` | Verify auth, API reachability, MCP key, and per-client config. |
-| `dbg config set <key> <value>` | Set `api-url`, `insecure` or `ca-cert` in user config. |
+| `dbg config set <key> <value>` | Set `api-url`, `insecure`, `ca-cert` or `image-source` in user config. |
 | `dbg config get <key>` | Show the resolved value and where it came from. |
 | `dbg config unset <key>` | Clear a key from the user config. |
 | `dbg version` | Print version info. |
@@ -155,6 +155,16 @@ JSONC files (with `//` comments) are refused rather than overwritten.
 ## Collector on a host without internet access
 
 A collector that runs in Docker (the default `--target`) takes its image from the deployment you are signed in to, when the deployment serves one, and otherwise from the public registry. A self-hosted deployment that serves the image needs nothing from the internet: `dbg collector install` downloads it from the deployment, loads it into Docker, and runs it by image ID. `dbg collector upgrade` does the same. `--image` still picks an image yourself.
+
+`image-source` makes the choice explicit:
+
+| Value | Where the image comes from |
+| --- | --- |
+| `auto` (default) | The deployment's image when it serves one, otherwise the public registry. |
+| `deployment` | Only the deployment's image. If it isn't available, the install stops instead of reaching the internet. |
+| `registry` | The newest release in the public registry. |
+
+Pass it as `--image-source` for one run, or save it with `dbg config set image-source <value>`. Like `ca-cert`, a saved value applies only to the deployment saved with it. A self-hosted `install.sh` saves `deployment` when the deployment serves the collector image. `image-source` applies to Docker collectors only: AWS, GCP and Instaclustr collectors always pull from a registry.
 
 ## Collector on AWS
 

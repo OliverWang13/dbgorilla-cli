@@ -11,6 +11,10 @@
 - `dbg collector install` and `dbg collector upgrade` on Docker use the
   collector image the deployment serves, when it serves one, so a host with no
   route to the public registry can run a collector.
+- `--image-source` and `dbg config set image-source` pick where a Docker
+  collector's image comes from: `auto`, `deployment` (never the internet) or
+  `registry`. A self-hosted `install.sh` saves `deployment` when the
+  deployment serves the collector image.
 
 ### Changed
 

@@ -69,6 +69,9 @@ type APIConfig struct {
 	// deployment, for one whose certificate the machine does not already
 	// trust. Unlike Insecure it keeps verification on.
 	CACert string `toml:"ca_cert,omitempty"`
+	// ImageSource is where a Docker collector's image comes from: one of
+	// ImageSources. Like CACert it applies only to the deployment saved with it.
+	ImageSource string `toml:"image_source,omitempty"`
 }
 
 // Dir returns the per-user config directory (XDG-aware), creating it if
@@ -257,6 +260,27 @@ func ResolveCACert(apiURL string) string {
 	}
 	if s, _ := LoadSystem(); s != nil && s.API.CACert != "" && sameHostOrUnknown(apiURL, s.API.URL) {
 		return s.API.CACert
+	}
+	return ""
+}
+
+// Image sources. Auto uses the image the deployment serves, else the registry.
+const (
+	ImageSourceAuto       = "auto"
+	ImageSourceDeployment = "deployment"
+	ImageSourceRegistry   = "registry"
+)
+
+// ImageSources lists the valid image-source values.
+var ImageSources = []string{ImageSourceAuto, ImageSourceDeployment, ImageSourceRegistry}
+
+// ResolveImageSource returns the saved image source for apiURL, or "".
+func ResolveImageSource(apiURL string) string {
+	if u, _ := LoadUser(); u != nil && u.API.ImageSource != "" && sameHostOrUnknown(apiURL, u.API.URL) {
+		return u.API.ImageSource
+	}
+	if s, _ := LoadSystem(); s != nil && s.API.ImageSource != "" && sameHostOrUnknown(apiURL, s.API.URL) {
+		return s.API.ImageSource
 	}
 	return ""
 }

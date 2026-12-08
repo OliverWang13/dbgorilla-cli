@@ -72,6 +72,16 @@ else
 fi
 trap - EXIT
 
+# A deployment that serves the collector image gets image_source = deployment,
+# so collectors installed from this CLI never pull from the internet. The
+# endpoint answers GET only; --max-filesize stops the download at the headers.
+IMAGE_SOURCE=""
+PROBE=$(curl -sS ${CA_CERT:+--cacert "$CA_CERT"} --max-filesize 1 --max-time 30 -o /dev/null \
+  -w '%{http_code} %{content_type}' "${API_URL%/}/cli/dbg-collector-linux-${ARCH}.tar.gz" 2>/dev/null || true)
+case "$PROBE" in
+  "200 application/gzip"*) IMAGE_SOURCE=deployment ;;
+esac
+
 # Write user config. printf with a format string treats $API_URL purely as
 # a parameter -- never shell-interpreted -- so $(...)/backticks in a
 # malicious or malformed __API_URL__ value can't execute. The URL goes
@@ -88,6 +98,9 @@ CONFIG_FILE="$CONFIG_DIR/cli.toml"
 : > "$CONFIG_FILE.tmp"
 chmod 600 "$CONFIG_FILE.tmp"
 printf '[api]\nurl = "%s"\n' "$API_URL" > "$CONFIG_FILE.tmp"
+if [ -n "$IMAGE_SOURCE" ]; then
+  printf 'image_source = "%s"\n' "$IMAGE_SOURCE" >> "$CONFIG_FILE.tmp"
+fi
 if [ -n "$CA_CERT" ]; then
   # A copy, so the CLI keeps trusting the deployment after the file it was
   # given is moved or cleaned up.
@@ -102,6 +115,9 @@ echo "✓ Installed dbgorilla to ${INSTALL_DIR}/dbgorilla (with 'dbg' alias)"
 echo "✓ Configured api-url: ${API_URL}"
 if [ -n "$CA_CERT" ]; then
   echo "✓ Trusting the certificate authority in ${CONFIG_DIR}/ca.pem"
+fi
+if [ -n "$IMAGE_SOURCE" ]; then
+  echo "✓ Collectors will use the image this deployment serves"
 fi
 echo ""
 echo "Next:"

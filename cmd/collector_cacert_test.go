@@ -197,3 +197,18 @@ func TestRequestedCACert_NoHostBundleMeansNoMount(t *testing.T) {
 		t.Errorf("CA = %q, want none", got)
 	}
 }
+
+func TestConfigSetImageSource_RefusesAnUnknownValue(t *testing.T) {
+	isolate(t)
+	if err := configSetCmd.RunE(configSetCmd, []string{"image-source", "airgapped"}); err == nil {
+		t.Fatal("an unknown image-source must be refused")
+	}
+	capture(t, func() {
+		if err := configSetCmd.RunE(configSetCmd, []string{"image-source", "deployment"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if u, _ := config.LoadUser(); u.API.ImageSource != config.ImageSourceDeployment {
+		t.Errorf("stored image_source = %q", u.API.ImageSource)
+	}
+}
