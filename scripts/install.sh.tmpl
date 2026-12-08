@@ -75,11 +75,13 @@ trap - EXIT
 # A deployment that serves the collector image gets image_source = deployment,
 # so collectors installed from this CLI never pull from the internet. The
 # endpoint answers GET only; --max-filesize stops the download at the headers.
+# Same rule as the CLI: a 200 that isn't a web app's HTML page is the file.
 IMAGE_SOURCE=""
 PROBE=$(curl -sS ${CA_CERT:+--cacert "$CA_CERT"} --max-filesize 1 --max-time 30 -o /dev/null \
   -w '%{http_code} %{content_type}' "${API_URL%/}/cli/dbg-collector-linux-${ARCH}.tar.gz" 2>/dev/null || true)
 case "$PROBE" in
-  "200 application/gzip"*) IMAGE_SOURCE=deployment ;;
+  "200 text/html"*) ;;
+  "200 "*) IMAGE_SOURCE=deployment ;;
 esac
 
 # Write user config. printf with a format string treats $API_URL purely as
