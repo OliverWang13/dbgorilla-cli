@@ -53,12 +53,22 @@ func TestOpenDownload_AWebPageIsNotServed(t *testing.T) {
 	}
 }
 
-func TestOpenDownload_ServerErrorIsAnError(t *testing.T) {
+func TestOpenDownload_ServerErrorIsUnavailable(t *testing.T) {
 	c := downloadServer(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(http.StatusBadGateway)
 	})
 	_, err := c.OpenDownload(context.Background(), "/cli/file")
-	if err == nil || errors.Is(err, ErrNotServed) {
-		t.Fatalf("err = %v, want an error that is not ErrNotServed", err)
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestOpenDownload_ForbiddenIsAnError(t *testing.T) {
+	c := downloadServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	_, err := c.OpenDownload(context.Background(), "/cli/file")
+	if err == nil || errors.Is(err, ErrNotServed) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want a plain error", err)
 	}
 }

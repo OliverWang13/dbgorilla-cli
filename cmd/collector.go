@@ -2352,6 +2352,9 @@ func resolveDockerImage(cmd *cobra.Command, client *api.Client) (image, source s
 	switch {
 	case errors.Is(err, api.ErrNotServed):
 		return resolveImage(cmd)
+	case errors.Is(err, api.ErrUnavailable):
+		fmt.Println(style.Warn(fmt.Sprintf("Couldn't get the collector image this deployment serves (%v). Using the registry instead.", err)))
+		return resolveImage(cmd)
 	case err != nil:
 		return "", "", fmt.Errorf("loading the collector image this deployment serves: %w\n"+
 			"  To use a registry instead, pass --image %s:<version>", err, collector.ImageRepo)

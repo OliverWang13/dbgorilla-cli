@@ -334,9 +334,13 @@ func (c *Client) refreshViaKeycloak(old *auth.Tokens) (*auth.Tokens, error) {
 // file.
 var ErrNotServed = errors.New("not served by this deployment")
 
+// ErrUnavailable is OpenDownload's answer to a 5xx: the deployment, or a proxy
+// in front of it, failed to answer right now.
+var ErrUnavailable = errors.New("unavailable right now")
+
 // OpenDownload GETs a public file the deployment serves, such as the collector
 // image, and returns the body for the caller to stream and close. A 404 is
-// ErrNotServed. The body can be hundreds of MB, so unlike Do it isn't read
+// ErrNotServed and a 5xx is ErrUnavailable. The body can be hundreds of MB, so unlike Do it isn't read
 // into memory or held to the client timeout; ctx bounds it.
 func (c *Client) OpenDownload(ctx context.Context, path string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
@@ -354,6 +358,9 @@ func (c *Client) OpenDownload(ctx context.Context, path string) (io.ReadCloser, 
 	case resp.StatusCode == http.StatusNotFound:
 		_ = resp.Body.Close()
 		return nil, ErrNotServed
+	case resp.StatusCode >= 500:
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: HTTP %d: %w", path, resp.StatusCode, ErrUnavailable)
 	case resp.StatusCode != http.StatusOK:
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("GET %s: HTTP %d", path, resp.StatusCode)

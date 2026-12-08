@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -59,6 +60,24 @@ func TestResolveDockerImage_NotServedFallsBackToTheNewestRelease(t *testing.T) {
 	}
 	if img != collector.ImageRepo+":0.12.1" {
 		t.Errorf("image = %q, want the newest release", img)
+	}
+}
+
+func TestResolveDockerImage_AServerErrorFallsBackToTheNewestRelease(t *testing.T) {
+	stubServedImage(t, "", "", fmt.Errorf("GET /cli/x: HTTP 502: %w", api.ErrUnavailable))
+	stubLatestRelease(t, "0.12.1", nil)
+
+	var img string
+	var err error
+	out := capture(t, func() { img, _, err = resolveDockerImage(imageTestCmd(), api.NewClient("https://dbg.example.com")) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img != collector.ImageRepo+":0.12.1" {
+		t.Errorf("image = %q, want the newest release", img)
+	}
+	if !strings.Contains(out, "HTTP 502") {
+		t.Errorf("output should say why it used the registry:\n%s", out)
 	}
 }
 
